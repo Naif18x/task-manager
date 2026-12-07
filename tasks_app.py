@@ -1,3 +1,4 @@
+import calendar
 import io
 import json
 import math
@@ -27,25 +28,27 @@ DATA_FILE = os.path.join(DATA_DIR, "tasks.json")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 
 # ======================================================================
-# التصميم: كل الألوان والخطوط هنا. غيّر القيم وشكل البرنامج كله يتغير.
+# التصميم: Slate + Teal (نفس ألوان لوحة الـ PDF)
+# كل الألوان والخطوط هنا. غيّر القيم وشكل البرنامج كله يتغير.
 # ======================================================================
 THEME = {
-    "mode": "dark",              # "dark" أو "light"
-    "bg": "#14181f",             # خلفية النافذة
-    "card": "#1d232d",           # خلفية بطاقة المهمة
-    "input": "#232a36",          # خلفية الحقول
-    "accent": "#2fa572",         # اللون الرئيسي (الأزرار، المربعات)
-    "accent_hover": "#25855b",
-    "text": "#e8ecf2",
-    "muted": "#8b95a5",
-    "danger": "#e5534b",
-    "warning": "#e08a2e",
+    "mode": "light",             # "dark" أو "light"
+    "bg": "#d5dce6",             # خلفية النافذة (رمادي سليت أغمق)
+    "card": "#e8edf3",           # خلفية بطاقة المهمة
+    "input": "#c3ccd9",          # خلفية الحقول
+    "accent": "#0b838e",         # Teal (185 85% 30%)
+    "accent_hover": "#0a6d76",
+    "text": "#0f1729",           # Slate (222 47% 11%)
+    "muted": "#475569",
+    "danger": "#dc2626",
+    "danger_soft": "#f3c9c9",    # خلفية زر الحذف عند التمرير
+    "warning": "#b45309",
     "radius": 10,
     "font": "Segoe UI",
 }
 
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
-PRIORITY_COLORS = {"high": "#e5534b", "medium": "#d4a72c", "low": "#4c9be8"}
+PRIORITY_COLORS = {"high": "#dc2626", "medium": "#d4a72c", "low": "#2563eb"}
 LEGACY_PRIORITY = {"عالية": "high", "متوسطة": "medium", "منخفضة": "low"}
 
 STRINGS = {
@@ -55,6 +58,11 @@ STRINGS = {
         "add": "إضافة",
         "priority": "الأولوية:",
         "due": "الموعد (اختياري):",
+        "pick_date": "اختر تاريخ",
+        "ok": "تأكيد",
+        "next_week": "بعد أسبوع",
+        "months": ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+                   "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"],
         "p_high": "عالية",
         "p_medium": "متوسطة",
         "p_low": "منخفضة",
@@ -76,6 +84,11 @@ STRINGS = {
         "add": "Add",
         "priority": "Priority:",
         "due": "Due date (optional):",
+        "pick_date": "Pick a date",
+        "ok": "OK",
+        "next_week": "In a week",
+        "months": ["January", "February", "March", "April", "May", "June",
+                   "July", "August", "September", "October", "November", "December"],
         "p_high": "High",
         "p_medium": "Medium",
         "p_low": "Low",
@@ -180,6 +193,7 @@ class TaskApp(ctk.CTk):
 
         self.tasks = self.load_tasks()
         self.today = date.today()
+        self.due_value = ""  # التاريخ المختار (yyyy-mm-dd) أو فاضي
 
         self.build_ui()
         self.notify_startup()
@@ -238,7 +252,7 @@ class TaskApp(ctk.CTk):
         ctk.CTkButton(
             top, text=self.t("add"), width=90, height=40, font=self.font(14, "bold"),
             fg_color=THEME["accent"], hover_color=THEME["accent_hover"],
-            corner_radius=THEME["radius"], command=self.add_task,
+            text_color="white", corner_radius=THEME["radius"], command=self.add_task,
         ).pack(side=end)
         self.entry = ctk.CTkEntry(
             top, placeholder_text=self.t("placeholder"), height=40, justify=justify,
@@ -266,19 +280,26 @@ class TaskApp(ctk.CTk):
         ).pack(side=start, padx=(6, 16) if not rtl else (16, 6))
 
         ctk.CTkLabel(opts, text=self.t("due"), font=self.font(13), text_color=THEME["muted"]).pack(side=start)
-        self.date_entry = ctk.CTkEntry(
-            opts, placeholder_text="2026-12-31", width=110, justify="center", font=self.font(13),
-            fg_color=THEME["input"], border_width=0, text_color=THEME["text"],
-            corner_radius=THEME["radius"],
+
+        # زر التاريخ: يفتح تقويم بدل الكتابة اليدوية
+        self.due_value = keep.get("date", "")
+        self.date_btn = ctk.CTkButton(
+            opts, text="", width=130, height=30, font=self.font(13),
+            fg_color=THEME["input"], hover_color=THEME["card"], text_color=THEME["text"],
+            corner_radius=THEME["radius"], command=self.pick_date,
         )
-        self.date_entry.pack(side=start, padx=6)
-        self.date_entry.bind("<Return>", lambda e: self.add_task())
+        self.date_btn.pack(side=start, padx=6)
+        self.clear_date_btn = ctk.CTkButton(
+            opts, text="✕", width=28, height=28, font=self.font(13),
+            fg_color="transparent", hover_color=THEME["input"], text_color=THEME["muted"],
+            command=self.clear_date,
+        )
+        self.clear_date_btn.pack(side=start)
+        self.refresh_date_btn()
 
         # استرجاع اللي كان مكتوب قبل تبديل اللغة
         if keep.get("text"):
             self.entry.insert(0, keep["text"])
-        if keep.get("date"):
-            self.date_entry.insert(0, keep["date"])
 
         # --- التنبيه والعداد ---
         self.banner = ctk.CTkLabel(
@@ -306,13 +327,107 @@ class TaskApp(ctk.CTk):
     def toggle_language(self):
         keep = {
             "text": self.entry.get(),
-            "date": self.date_entry.get(),
+            "date": self.due_value,
             "priority": self.priority_keys.get(self.priority_var.get(), "medium"),
         }
         self.lang = "en" if self.lang == "ar" else "ar"
         self.settings["lang"] = self.lang
         save_settings(self.settings)
         self.build_ui(keep)
+
+    # ---------- اختيار التاريخ ----------
+    def refresh_date_btn(self):
+        if self.due_value:
+            self.date_btn.configure(text="📅 " + self.due_value, text_color=THEME["text"])
+            self.clear_date_btn.configure(state="normal")
+        else:
+            self.date_btn.configure(text="📅 " + self.t("pick_date"), text_color=THEME["muted"])
+            self.clear_date_btn.configure(state="disabled")
+
+    def clear_date(self):
+        self.due_value = ""
+        self.refresh_date_btn()
+
+    def pick_date(self):
+        win = ctk.CTkToplevel(self)
+        win.title(self.t("due"))
+        win.geometry("360x240")
+        win.resizable(False, False)
+        win.configure(fg_color=THEME["bg"])
+        win.transient(self)
+        win.after(100, win.grab_set)
+
+        rtl = self.lang == "ar"
+        start = "right" if rtl else "left"
+        months = STRINGS[self.lang]["months"]
+
+        current = parse_date(self.due_value) or date.today()
+        first_year = min(date.today().year - 10, current.year)
+        last_year = max(date.today().year + 10, current.year)
+        years = [str(y) for y in range(first_year, last_year + 1)]
+
+        d_var = ctk.StringVar(value=str(current.day))
+        m_var = ctk.StringVar(value=months[current.month - 1])
+        y_var = ctk.StringVar(value=str(current.year))
+
+        def menu(parent, values, var, width, cmd=None):
+            return ctk.CTkOptionMenu(
+                parent, values=values, variable=var, width=width, height=34,
+                font=self.font(14), dropdown_font=self.font(14),
+                fg_color=THEME["input"], button_color=THEME["accent"],
+                button_hover_color=THEME["accent_hover"], text_color=THEME["text"],
+                dropdown_fg_color=THEME["card"], dropdown_text_color=THEME["text"],
+                corner_radius=THEME["radius"], command=cmd,
+            )
+
+        def days_in(y, m):
+            return calendar.monthrange(y, m)[1]
+
+        def refresh_days(*_):
+            y = int(y_var.get())
+            m = months.index(m_var.get()) + 1
+            n = days_in(y, m)
+            day_menu.configure(values=[str(i) for i in range(1, n + 1)])
+            if int(d_var.get()) > n:
+                d_var.set(str(n))
+
+        row = ctk.CTkFrame(win, fg_color="transparent")
+        row.pack(pady=(22, 10))
+        day_menu = menu(row, [str(i) for i in range(1, 32)], d_var, 70)
+        day_menu.pack(side=start, padx=4)
+        menu(row, months, m_var, 120, refresh_days).pack(side=start, padx=4)
+        menu(row, years, y_var, 90, refresh_days).pack(side=start, padx=4)
+        refresh_days()
+
+        def set_date(d):
+            y_var.set(str(d.year))
+            m_var.set(months[d.month - 1])
+            refresh_days()
+            d_var.set(str(d.day))
+
+        quick = ctk.CTkFrame(win, fg_color="transparent")
+        quick.pack(pady=6)
+        for label, delta in (("today", 0), ("tomorrow", 1), ("next_week", 7)):
+            ctk.CTkButton(
+                quick, text=self.t(label), width=100, height=30, font=self.font(13),
+                fg_color=THEME["card"], hover_color=THEME["input"], text_color=THEME["text"],
+                corner_radius=THEME["radius"],
+                command=lambda dl=delta: set_date(date.fromordinal(date.today().toordinal() + dl)),
+            ).pack(side=start, padx=4)
+
+        def confirm():
+            y = int(y_var.get())
+            m = months.index(m_var.get()) + 1
+            d = min(int(d_var.get()), days_in(y, m))
+            self.due_value = date(y, m, d).isoformat()
+            self.refresh_date_btn()
+            win.destroy()
+
+        ctk.CTkButton(
+            win, text=self.t("ok"), height=36, width=140, font=self.font(14, "bold"),
+            fg_color=THEME["accent"], hover_color=THEME["accent_hover"],
+            text_color="white", corner_radius=THEME["radius"], command=confirm,
+        ).pack(pady=(14, 12))
 
     # ---------- التخزين ----------
     def load_tasks(self):
@@ -340,15 +455,7 @@ class TaskApp(ctk.CTk):
         if not text:
             return
 
-        due = ""
-        due_text = self.date_entry.get().strip()
-        if due_text:
-            d = parse_date(due_text)
-            if d is None:
-                self.date_entry.configure(border_width=2, border_color=THEME["danger"])  # صيغة غلط
-                return
-            due = d.isoformat()
-        self.date_entry.configure(border_width=0)
+        due = self.due_value  # صيغته دايماً صحيحة لأنها من التقويم
 
         self.tasks.append({
             "text": text,
@@ -357,7 +464,7 @@ class TaskApp(ctk.CTk):
             "due": due,
         })
         self.entry.delete(0, "end")
-        self.date_entry.delete(0, "end")
+        self.clear_date()
         self.save_tasks()
         self.render()
 
@@ -436,7 +543,7 @@ class TaskApp(ctk.CTk):
             card.pack(fill="x", pady=4, padx=2)
 
             # جهة البداية: نقطة الأولوية + مربع الإنجاز
-            dot_color = "gray40" if task["done"] else PRIORITY_COLORS.get(task["priority"], THEME["muted"])
+            dot_color = THEME["muted"] if task["done"] else PRIORITY_COLORS.get(task["priority"], THEME["muted"])
             ctk.CTkLabel(card, text="●", text_color=dot_color, width=18).pack(side=start, padx=(10, 0) if not rtl else (0, 10), pady=10)
 
             var = ctk.IntVar(value=1 if task["done"] else 0)
@@ -454,7 +561,7 @@ class TaskApp(ctk.CTk):
             # جهة النهاية: حذف + تعديل + الموعد
             ctk.CTkButton(
                 card, text="✕", width=30, height=28, font=self.font(14),
-                fg_color="transparent", hover_color="#8b2b2b", text_color=THEME["muted"],
+                fg_color="transparent", hover_color=THEME["danger_soft"], text_color=THEME["muted"],
                 command=lambda idx=i: self.delete_task(idx),
             ).pack(side=end, padx=(0, 6) if not rtl else (6, 0))
             ctk.CTkButton(
@@ -466,7 +573,7 @@ class TaskApp(ctk.CTk):
             if task["due"]:
                 label, color = self.due_info(task["due"])
                 if task["done"]:
-                    color = "gray50"
+                    color = THEME["muted"]
                 ctk.CTkLabel(card, text=label, text_color=color, font=self.font(12)).pack(side=end, padx=6)
 
         done_count = sum(1 for t in self.tasks if t["done"])
