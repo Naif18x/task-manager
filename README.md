@@ -8,11 +8,16 @@
 - واجهة عربية وإنجليزية
 - صوت عند إنجاز المهمة
 
-## التشغيل
+## التشغيل من الكود
     pip install -r requirements.txt
     python tasks_app.py
+
+إذا ما اشتغل `python` عندك على ويندوز، استخدم:
+
+    py -m pip install -r requirements.txt
+    py tasks_app.py
 
 > يعمل على ويندوز (يستخدم winsound و AppData).
 
 ## التحميل
-حمّل النسخة الجاهزة من [Releases](https://github.com/Naif18x/task-manager/releases).
+حمّل النسخة الجاهزة (بدون الحاجة لبايثون) من [Releases](https://github.com/Naif18x/task-manager/releases).
